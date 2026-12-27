@@ -1218,10 +1218,13 @@ class MaskQTask(QgsTask):
 
     def isCanceled(self):
         """True if QgsTask was cancelled or the Processing feedback was."""
+        # B110 is deliberate here: isCanceled() is a hot defensive path
+        # (called per strip); a silent best-effort False is the only safe
+        # fallback, and logging it would spam the MaskQ log tab.
         try:
             if super().isCanceled():
                 return True
-        except Exception:
+        except Exception:  # nosec B110
             pass
         cb = self.cancel_callback
         if cb is not None:

@@ -102,7 +102,8 @@ def _selected_wkts(vl):
             g = f.geometry()
             if g and not g.isNull() and not g.isEmpty():
                 out.append(g.asWkt())
-        except Exception:
+        except Exception as exc:
+            _swallow('panel.py:_selected_wkts', exc)
             continue
     return out
 
@@ -126,7 +127,8 @@ def _vector_snapshot(vl, selected_only=False):
                 g = f.geometry()
                 if g and not g.isNull() and not g.isEmpty():
                     wkts.append(g.asWkt())
-            except Exception:
+            except Exception as exc:
+                _swallow('panel.py:_vector_snapshot', exc)
                 continue
     except Exception:
         return wkts, ''

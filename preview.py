@@ -25,6 +25,7 @@ import numpy as np
 from osgeo import gdal
 
 from qgis.PyQt.QtCore import QObject, pyqtSignal
+from qgis.core import QgsMessageLog, Qgis
 
 from .task import (
     _is_nodata, _is_nan, _same_crs, _wkt_to_srs, _source_path,
@@ -34,7 +35,15 @@ from .task import (
     combine_rule_masks, prepare_vector_layer, prepare_canvas_layer,
 )
 
+_CAT = 'MaskQ'
+
 PREVIEW_MAX_SIZE = 1024
+
+
+def _swallow(where, exc):
+    """Log an error that is deliberately not raised (best-effort paths)."""
+    QgsMessageLog.logMessage(
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
 
 
 def preview_grid(width, height, max_size=PREVIEW_MAX_SIZE):
@@ -139,8 +148,8 @@ def _warp_coverage(mds, w, h, bounds, prj, resample):
     finally:
         try:
             gdal.Unlink(vsi)
-        except Exception:
-            pass
+        except Exception as exc:
+            _swallow('preview.py:_warp_coverage', exc)
 
 
 def _valid_band(ds, band, w, h, bounds, prj):
@@ -391,8 +400,8 @@ def remove_preview_file(path):
         try:
             if os.path.exists(victim):
                 os.remove(victim)
-        except Exception:
-            pass
+        except Exception as exc:
+            _swallow('preview.py:remove_preview_file', exc)
 
 
 def make_preview_temp_path():

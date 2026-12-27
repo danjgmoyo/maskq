@@ -42,6 +42,12 @@ _LIST_CAP = 5000
 _LOAD_WARN_COUNT = 100
 
 
+def _swallow(where, exc):
+    """Log an error that is deliberately not raised (best-effort paths)."""
+    QgsMessageLog.logMessage(
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
+
+
 def _human_bytes(n):
     """1234567 → '1.2 MB' (never raises on junk input)."""
     try:
@@ -342,8 +348,9 @@ class BatchDialog(QDialog):
                 qs.setValue(_SET + 'in_dir', self.edt_in.text().strip())
             if self.edt_out.text().strip():
                 qs.setValue(_SET + 'out_dir', self.edt_out.text().strip())
-        except Exception:
-            pass    # cosmetic — never block the UI over settings
+        except Exception as exc:
+            # cosmetic — never block the UI over settings
+            _swallow('batch_dialog.py:_save_settings', exc)
 
     # ── summary / mode-dependent UI ──────────────────────────────────────────
 
@@ -527,7 +534,8 @@ class BatchDialog(QDialog):
                         bands = 1
                 return batch.estimate_job_bytes(
                     ds.RasterXSize, ds.RasterYSize, itemsize, bands)
-            except Exception:
+            except Exception as exc:
+                _swallow('batch_dialog.py:_est_bytes', exc)
                 continue
             finally:
                 ds = None
@@ -656,8 +664,9 @@ class BatchDialog(QDialog):
             lyr = QgsRasterLayer(res.out_path, name)
             if lyr.isValid():
                 QgsProject.instance().addMapLayer(lyr)
-        except Exception:
-            pass    # loading is a convenience — never fail a job over it
+        except Exception as exc:
+            # loading is a convenience — never fail a job over it
+            _swallow('batch_dialog.py:_load_result', exc)
 
     def _on_finished(self, summary):
         self._set_running(False)

@@ -43,6 +43,13 @@ from .task import (
 
 _CAT = 'MaskQ'
 
+
+def _swallow(where, exc):
+    """Log an error that is deliberately not raised (best-effort paths)."""
+    QgsMessageLog.logMessage(
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
+
+
 # Rows read per strip by the engine (task._STRIP) — used by the RAM model.
 _STRIP = 512
 
@@ -550,8 +557,8 @@ class BatchRunner(QObject):
         for t in tasks:
             try:
                 t.cancel()
-            except Exception:
-                pass
+            except Exception as exc:
+                _swallow('batch.py:cancel', exc)
 
     def shutdown(self, block=True, timeout_ms=15000):
         """Cancel + (optionally) wait for every job to account, then
@@ -679,6 +686,6 @@ class BatchRunner(QObject):
         self._gdal_set = False
         try:
             gdal.SetConfigOption('GDAL_NUM_THREADS', self._gdal_saved)
-        except Exception:
-            pass
+        except Exception as exc:
+            _swallow('batch.py:_restore_gdal_threads', exc)
         self._gdal_saved = None
