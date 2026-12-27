@@ -45,7 +45,7 @@ _LOAD_WARN_COUNT = 100
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (best-effort paths)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.MessageLevel.Warning)
 
 
 def _human_bytes(n):
@@ -464,10 +464,10 @@ class BatchDialog(QDialog):
             for rel, kept in scan.conflicts[:10]:
                 QgsMessageLog.logMessage(
                     f'Batch scan: skipped "{rel}" — same output name as '
-                    f'"{kept}" (stem + .tif)', _CAT, Qgis.Warning)
+                    f'"{kept}" (stem + .tif)', _CAT, Qgis.MessageLevel.Warning)
             for err in scan.errors[:10]:
                 QgsMessageLog.logMessage(
-                    f'Batch scan: {err}', _CAT, Qgis.Warning)
+                    f'Batch scan: {err}', _CAT, Qgis.MessageLevel.Warning)
         self._update_estimate_label()
         self._update_load_warning()
         self._update_scan_enabled()
@@ -652,7 +652,7 @@ class BatchDialog(QDialog):
             if res.warnings:
                 for w in res.warnings:
                     QgsMessageLog.logMessage(
-                        f'{res.rel_path}: {w}', _CAT, Qgis.Warning)
+                        f'{res.rel_path}: {w}', _CAT, Qgis.MessageLevel.Warning)
             if self.chk_load.isChecked():
                 self._load_result(res)
         else:

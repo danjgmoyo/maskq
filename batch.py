@@ -47,7 +47,7 @@ _CAT = 'MaskQ'
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (best-effort paths)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.MessageLevel.Warning)
 
 
 # Rows read per strip by the engine (task._STRIP) — used by the RAM model.
@@ -575,7 +575,7 @@ class BatchRunner(QObject):
             if not done_ok:
                 QgsMessageLog.logMessage(
                     'MaskQ batch: shutdown timed out waiting for jobs to '
-                    'abort.', _CAT, Qgis.Warning)
+                    'abort.', _CAT, Qgis.MessageLevel.Warning)
         if pool is not None and done_ok:
             # Only delete an idle pool — never one with jobs in flight.
             try:
@@ -678,7 +678,7 @@ class BatchRunner(QObject):
             'MaskQ batch finished: {ok} ok · {failed} failed · '
             '{skipped} skipped · {not_started} not started · '
             '{cancelled} cancelled'.format(**summary),
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
     def _restore_gdal_threads(self):
         if not self._gdal_set:

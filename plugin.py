@@ -21,7 +21,7 @@ from .compat             import sip_is_deleted
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (teardown / cosmetic)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.MessageLevel.Warning)
 
 
 class MaskQPlugin:
@@ -102,7 +102,7 @@ class MaskQPlugin:
             self.iface.messageBar().pushMessage(
                 'MaskQ',
                 'A task is running — please wait or click Cancel.',
-                level=Qgis.Warning, duration=4)
+                level=Qgis.MessageLevel.Warning, duration=4)
             return
 
         if not self._panel.isVisible():

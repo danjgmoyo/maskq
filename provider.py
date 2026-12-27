@@ -93,7 +93,7 @@ class _MQAlgoBase(QgsProcessingAlgorithm):
             options=self.OUT_LABELS, defaultValue=0))
         config.addParameter(QgsProcessingParameterNumber(
             'NODATA_OUT', 'NoData output value (blank = automatic)',
-            type=QgsProcessingParameterNumber.Double,
+            type=QgsProcessingParameterNumber.Type.Double,
             defaultValue=None, optional=True))
         config.addParameter(QgsProcessingParameterBoolean(
             'INVERT', 'Invert (swap kept ↔ removed)', defaultValue=False))
@@ -202,20 +202,20 @@ class AlgoValueRange(_MQAlgoBase):
             options=['≥', '>'], defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
             'V_MIN', 'Min value (Range mode)',
-            type=QgsProcessingParameterNumber.Double, defaultValue=0.0))
+            type=QgsProcessingParameterNumber.Type.Double, defaultValue=0.0))
         self.addParameter(QgsProcessingParameterEnum(
             'MAX_OP', 'Max comparison (Range mode)',
             options=['≤', '<'], defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
             'V_MAX', 'Max value (Range mode)',
-            type=QgsProcessingParameterNumber.Double, defaultValue=1.0))
+            type=QgsProcessingParameterNumber.Type.Double, defaultValue=1.0))
         self.addParameter(QgsProcessingParameterEnum(
             'OPERATOR', 'Operator (Threshold mode)',
             options=['>', '≥', '<', '≤', '=', '≠'],
             defaultValue=0, optional=True))
         self.addParameter(QgsProcessingParameterNumber(
             'THRESHOLD', 'Threshold value',
-            type=QgsProcessingParameterNumber.Double,
+            type=QgsProcessingParameterNumber.Type.Double,
             defaultValue=0.0, optional=True))
         self.addParameter(QgsProcessingParameterEnum(
             'CONDITION_LOGIC', 'Multi-rule condition logic',
@@ -299,7 +299,7 @@ class AlgoRasterMask(_MQAlgoBase):
             options=['=', '≠', '>', '≥', '<', '≤'], defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
             'MASK_VALUE', 'Comparison value',
-            type=QgsProcessingParameterNumber.Double, defaultValue=1.0))
+            type=QgsProcessingParameterNumber.Type.Double, defaultValue=1.0))
         self.addParameter(QgsProcessingParameterEnum(
             'MASK_CONDITION', 'Mask condition type',
             options=['Comparison', 'Values & ranges', 'QA bit flags'],
@@ -391,13 +391,13 @@ class AlgoVectorMask(_MQAlgoBase):
             'INPUT', 'Input raster'))
         self.addParameter(QgsProcessingParameterVectorLayer(
             'VECTOR', 'Polygon layer',
-            types=[QgsProcessing.TypeVectorPolygon]))
+            types=[QgsProcessing.SourceType.TypeVectorPolygon]))
         self.addParameter(QgsProcessingParameterBoolean(
             'ALL_TOUCHED', 'All touched pixels (include edge pixels)',
             defaultValue=False))
         self.addParameter(QgsProcessingParameterNumber(
             'BUFFER', 'Buffer distance (map units)',
-            type=QgsProcessingParameterNumber.Double,
+            type=QgsProcessingParameterNumber.Type.Double,
             defaultValue=0.0, minValue=0.0))
         self._add_common_params(self)
 

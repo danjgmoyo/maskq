@@ -15,7 +15,8 @@ All notable changes to MaskQ are documented here.
 - **Same raster as input and mask** — a QA band inside a multi-band stack can mask its own stack (output-over-input protection still applies)
 
 ### Changed
-- **QGIS 4 / Qt 6 support** — scoped enums, sip-deletion guards and task-signal compatibility throughout (`compat.py`); `supportsQt6=True`. Verified on QGIS 3.44 (Qt 5.15) and QGIS 4.4 (Qt 6.11)
+- **QGIS 4 / Qt 6 support** — scoped enums, sip-deletion guards and task-signal compatibility throughout (`compat.py`). Verified on QGIS 3.44 (Qt 5.15) and QGIS 4.4 (Qt 6.11)
+- Plugin metadata: `qgisMaximumVersion=4.99` replaces the deprecated `supportsQt6` flag (QGIS 4 compatibility is determined by the version range); all QGIS enums now use fully scoped access (`Qgis.MessageLevel.Warning`, `QgsWkbTypes.GeometryType.PolygonGeometry`, …) as required by the repo's QGIS 4 migration checker
 - Raster-mask warping now detects "outside the mask footprint" with a coverage band instead of a sentinel fill value
 - The engine and the live preview share one code path for vector/canvas mask building and for mask-condition parsing
 - Preview and `Batch…` gating share a single per-mode prerequisites check; the preview checkbox and batch button enable/disable together

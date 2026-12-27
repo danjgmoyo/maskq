@@ -41,7 +41,7 @@ class MQFreehandCaptureTool(QgsMapTool):
 
     def __init__(self, canvas):
         super().__init__(canvas)
-        self._band = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
+        self._band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
         self._band.setColor(_FILL)
         self._band.setStrokeColor(_STROKE)
         self._band.setWidth(2)
@@ -51,7 +51,7 @@ class MQFreehandCaptureTool(QgsMapTool):
     def canvasPressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self._drawing = True
-            self._band.reset(QgsWkbTypes.PolygonGeometry)
+            self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
             self._band.addPoint(self.toMapCoordinates(QPoint(*event_xy(e))), True)
         elif e.button() == Qt.MouseButton.RightButton:
             self._abort()
@@ -65,7 +65,7 @@ class MQFreehandCaptureTool(QgsMapTool):
             return
         self._drawing = False
         geom = self._band.asGeometry()
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         if geom and not geom.isEmpty() and geom.area() > 0:
             self.captured.emit(geom)
         else:
@@ -77,12 +77,12 @@ class MQFreehandCaptureTool(QgsMapTool):
 
     def _abort(self):
         self._drawing = False
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         self.cancelled.emit()
 
     def deactivate(self):
         self._drawing = False
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         super().deactivate()
 
 
@@ -95,13 +95,13 @@ class MQLineSegmentCaptureTool(QgsMapTool):
 
     def __init__(self, canvas):
         super().__init__(canvas)
-        self._band = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
+        self._band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
         self._band.setColor(_FILL)
         self._band.setStrokeColor(_STROKE)
         self._band.setWidth(2)
         # Rubber-band segment from the last placed vertex to the cursor, so
         # the user sees the next edge before clicking.
-        self._preview = QgsRubberBand(canvas, QgsWkbTypes.LineGeometry)
+        self._preview = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.LineGeometry)
         self._preview.setColor(_STROKE)
         self._preview.setWidth(2)
         self._points = []
@@ -111,7 +111,7 @@ class MQLineSegmentCaptureTool(QgsMapTool):
         if e.button() == Qt.MouseButton.LeftButton:
             self._points.append(self.toMapCoordinates(QPoint(*event_xy(e))))
             self._band.addPoint(self._points[-1], True)
-            self._preview.reset(QgsWkbTypes.LineGeometry)
+            self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
         elif e.button() == Qt.MouseButton.RightButton:
             self._finish()
 
@@ -119,7 +119,7 @@ class MQLineSegmentCaptureTool(QgsMapTool):
         if not self._points:
             return
         cur = self.toMapCoordinates(QPoint(*event_xy(e)))
-        self._preview.reset(QgsWkbTypes.LineGeometry)
+        self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self._preview.addPoint(self._points[-1], False)
         self._preview.addPoint(cur, True)
 
@@ -133,19 +133,19 @@ class MQLineSegmentCaptureTool(QgsMapTool):
             self._finish()
         elif e.key() == Qt.Key.Key_Backspace and self._points:
             self._points.pop()
-            self._band.reset(QgsWkbTypes.PolygonGeometry)
+            self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
             for pt in self._points:
                 self._band.addPoint(pt, True)
-            self._preview.reset(QgsWkbTypes.LineGeometry)
+            self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
 
     def _finish(self):
-        self._preview.reset(QgsWkbTypes.LineGeometry)
+        self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
         if len(self._points) < 3:
             self._abort()
             return
         geom = self._band.asGeometry()
         self._points = []
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         if geom and not geom.isEmpty() and geom.area() > 0:
             self.captured.emit(geom)
         else:
@@ -153,14 +153,14 @@ class MQLineSegmentCaptureTool(QgsMapTool):
 
     def _abort(self):
         self._points = []
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
-        self._preview.reset(QgsWkbTypes.LineGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
+        self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self.cancelled.emit()
 
     def deactivate(self):
         self._points = []
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
-        self._preview.reset(QgsWkbTypes.LineGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
+        self._preview.reset(QgsWkbTypes.GeometryType.LineGeometry)
         super().deactivate()
 
 
@@ -172,7 +172,7 @@ class MQRectangleCaptureTool(QgsMapTool):
 
     def __init__(self, canvas):
         super().__init__(canvas)
-        self._band = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
+        self._band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
         self._band.setColor(_FILL)
         self._band.setStrokeColor(_STROKE)
         self._band.setWidth(2)
@@ -185,7 +185,7 @@ class MQRectangleCaptureTool(QgsMapTool):
     def canvasPressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self._start = self.toMapCoordinates(QPoint(*event_xy(e)))
-            self._band.reset(QgsWkbTypes.PolygonGeometry)
+            self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         elif e.button() == Qt.MouseButton.RightButton:
             self._abort()
 
@@ -200,7 +200,7 @@ class MQRectangleCaptureTool(QgsMapTool):
             return
         rect = self._rect(self.toMapCoordinates(QPoint(*event_xy(e))))
         self._start = None
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         if rect.width() > 0 and rect.height() > 0:
             self.captured.emit(QgsGeometry.fromRect(rect))
         else:
@@ -212,10 +212,10 @@ class MQRectangleCaptureTool(QgsMapTool):
 
     def _abort(self):
         self._start = None
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         self.cancelled.emit()
 
     def deactivate(self):
         self._start = None
-        self._band.reset(QgsWkbTypes.PolygonGeometry)
+        self._band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         super().deactivate()

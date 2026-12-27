@@ -1,9 +1,9 @@
 [general]
 name=MaskQ
 qgisMinimumVersion=3.16
+qgisMaximumVersion=4.99
 description=Mask or clip rasters by value range, raster mask, polygon boundary, or a shape drawn on the map canvas. Interactive histogram with draggable handles, live preview in every mode, multi-band conditions and QA bit flags, canvas undo/save, and folder batch processing.
 version=0.2.0
-supportsQt6=True
 author=Daniel Moyo
 email=moyodanj@gmail.com
 about=MaskQ lets you mask or clip any local raster using four methods: (1) keep pixels within a configurable value range, threshold, or a stack of multi-band condition rules, (2) use a second raster as a quality or flag mask - by comparison, value list, or QA bit flags - or the input stack itself, (3) clip to a polygon vector boundary (file-based or scratch/memory layers), or (4) draw a shape directly on the map canvas (freehand, polygon, rectangle, or the current extent) with undo and save-as-layer. Features an interactive histogram with draggable handles, live map-canvas preview in every mode with adjustable highlight colour, smart auto-naming that embeds condition values in the output filename, full QGIS Processing Toolbox integration, and a Batch dialog that processes a whole folder with the current settings (recursive scan with include/exclude globs, mirrored output subfolders, skip-existing resume, worker pool with RAM budget, per-file failure isolation, cancel). Works with QGIS 3.16+ including QGIS 4 / Qt 6. Designed for remote sensing, DEM analysis, and field mapping workflows.
@@ -24,6 +24,7 @@ changelog=0.2.0
     - Canvas Draw: Undo button and "Save shapes as layer..." (GeoPackage / Shapefile / GeoJSON with id and method attributes)
     - Non-file vector layers (scratch/memory, virtual, database) work as vector masks; the same raster can be input and mask
     - QGIS 4 / Qt 6 support; raster-mask coverage detection no longer fooled by clamped sentinel fills on Byte masks
+    - Metadata: qgisMaximumVersion=4.99 replaces the deprecated supportsQt6 flag; all QGIS enums now fully scoped (QGIS 4 migration checker)
     - Qt 6 mouse fix: histogram drag handles work on QGIS 4 (QMouseEvent.x()/y() were removed in Qt 6); canvas tools use the same compat helper
     0.1.2
     - New Canvas Draw mode: draw the mask shape directly on the map canvas using Freehand, Polygon (click to place vertices), Rectangle, or the current map extent

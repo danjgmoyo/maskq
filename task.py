@@ -117,7 +117,7 @@ _DTYPES = {
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (teardown / cosmetic)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.MessageLevel.Warning)
 
 
 def _is_nan(value):
@@ -858,7 +858,7 @@ def prepare_vector_layer(p, dst_srs):
         sel_wkts = None
         QgsMessageLog.logMessage(
             f'Using {n_snap} snapshot feature geometries',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
     else:
         vpath, uri_lname, uri_subset = _vector_source_parts(
             p.get('vector_path', ''))
@@ -908,7 +908,7 @@ def prepare_vector_layer(p, dst_srs):
                 'Alternative: select the features manually in QGIS and tick '
                 '"Selected features only" in the plugin.')
         QgsMessageLog.logMessage(
-            f'Applied definition query: {subset}', _CAT, Qgis.Info)
+            f'Applied definition query: {subset}', _CAT, Qgis.MessageLevel.Info)
 
     # ── Apply selected features ───────────────────────────────────────────
     # Geometries are passed as WKT strings (not QGIS FIDs) because QGIS
@@ -928,7 +928,7 @@ def prepare_vector_layer(p, dst_srs):
         src_srs = lyr.GetSpatialRef()
         QgsMessageLog.logMessage(
             f'Using {len(sel_wkts)} selected feature geometries',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
     # ── Apply buffer ──────────────────────────────────────────────────────
     buf = p.get('buffer_dist', 0.0)
@@ -961,7 +961,7 @@ def prepare_vector_layer(p, dst_srs):
     QgsMessageLog.logMessage(
         f'Vector: {lyr.GetFeatureCount()} features, '
         f'needs_reproject={needs_transform}',
-        _CAT, Qgis.Info)
+        _CAT, Qgis.MessageLevel.Info)
 
     # Write reprojected (or copied) features into an in-memory OGR layer
     out_mem = ogr.GetDriverByName('Memory').CreateDataSource('out')
@@ -1051,7 +1051,7 @@ def prepare_canvas_layer(p, dst_srs):
     QgsMessageLog.logMessage(
         f'Canvas Draw: {n_ok} shape(s), '
         f'needs_reproject={n_reproj > 0}',
-        _CAT, Qgis.Info)
+        _CAT, Qgis.MessageLevel.Info)
     return out_mem, out_lyr, n_ok
 
 
@@ -1179,12 +1179,11 @@ class MaskQTask(QgsTask):
     """
 
     def __init__(self, description, params):
-        # CanCancel flag: shows Cancel button in QGIS task manager.
-        # The flag attribute path changed in QGIS 3.22 — try both.
-        try:
-            flags = QgsTask.Flag.CanCancel
-        except AttributeError:
-            flags = QgsTask.CanCancel
+        # CanCancel flag: shows the Cancel button in the QGIS task manager.
+        # The Flag enum path changed in QGIS 3.22 (older QGIS carries the
+        # value directly on QgsTask); getattr keeps both working without a
+        # static unscoped enum reference.
+        flags = getattr(QgsTask, 'Flag', QgsTask).CanCancel
         super().__init__(description, flags)
 
         self.params       = params  # dict from panel._on_run()
@@ -1244,7 +1243,7 @@ class MaskQTask(QgsTask):
             f'MaskQ run: mode={p.get("mode")} '
             f'op={p.get("operation")} '
             f'input={p.get("input_path", "?")[:80]}',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
         try:
             ok = self._execute()
             if ok and self.isCanceled():
@@ -1267,14 +1266,14 @@ class MaskQTask(QgsTask):
                 self._traceback = ''.join(_tb.format_stack())
                 QgsMessageLog.logMessage(
                     f'Unexpected False return.\n{self._traceback}',
-                    _CAT, Qgis.Critical)
+                    _CAT, Qgis.MessageLevel.Critical)
             return ok
         except Exception as exc:
             import traceback as _tb
             self.exception  = exc
             self._traceback = _tb.format_exc()
             QgsMessageLog.logMessage(
-                f'Exception:\n{self._traceback}', _CAT, Qgis.Critical)
+                f'Exception:\n{self._traceback}', _CAT, Qgis.MessageLevel.Critical)
             return False
         finally:
             try:
@@ -1444,7 +1443,7 @@ class MaskQTask(QgsTask):
         QgsMessageLog.logMessage(
             f'Mask built: {n_keep:,} / {keep.size:,} px kept '
             f'({100 * n_keep / keep.size:.1f}%)',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
         # ── Step 3: Determine output window ───────────────────────────────────
         # Mask  → output covers the full input extent  (rs, cs = slice(None))
@@ -1861,7 +1860,7 @@ class MaskQTask(QgsTask):
                         dstNodata=float('nan'), **base))
             except Exception as exc:
                 QgsMessageLog.logMessage(
-                    f'Warp of mask values failed: {exc}', _CAT, Qgis.Warning)
+                    f'Warp of mask values failed: {exc}', _CAT, Qgis.MessageLevel.Warning)
             cov_src = gdal.Open(cov_src_path, gdal.GA_ReadOnly)
             try:
                 if cov_src is not None:
@@ -1871,7 +1870,7 @@ class MaskQTask(QgsTask):
                                                  **base))
             except Exception as exc:
                 QgsMessageLog.logMessage(
-                    f'Warp of mask coverage failed: {exc}', _CAT, Qgis.Warning)
+                    f'Warp of mask coverage failed: {exc}', _CAT, Qgis.MessageLevel.Warning)
             cov_src = None
             mds = None
             mds = gdal.Open(tmp_val, gdal.GA_ReadOnly)
@@ -1950,7 +1949,7 @@ class MaskQTask(QgsTask):
                        f'pixel(s) ({pct:.1f}%). They were removed (outside '
                        'mask coverage = remove).')
             self.warnings.append(msg)
-            QgsMessageLog.logMessage(msg, _CAT, Qgis.Warning)
+            QgsMessageLog.logMessage(msg, _CAT, Qgis.MessageLevel.Warning)
 
         return keep
 
@@ -1998,7 +1997,7 @@ class MaskQTask(QgsTask):
             f'Raster extent:                 '
             f'X={rast_minX:.1f}–{rast_maxX:.1f}  Y={rast_minY:.1f}–{rast_maxY:.1f}\n'
             f'Features written: {n_ok}',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
         # Check overlap — if the extents don't intersect, result would be 0%
         overlap = (env[0] < rast_maxX and env[1] > rast_minX and
@@ -2049,7 +2048,7 @@ class MaskQTask(QgsTask):
         QgsMessageLog.logMessage(
             f'Rasterised: {n_burned:,} / {W*H:,} px inside polygon '
             f'({100 * n_burned / (W*H):.1f}%)',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
         return data == 1    # True where pixel is inside a polygon
 
@@ -2135,6 +2134,6 @@ class MaskQTask(QgsTask):
         QgsMessageLog.logMessage(
             f'Canvas Draw rasterised: {n_burned:,} / {W*H:,} px inside shape '
             f'({100 * n_burned / (W*H):.1f}%)',
-            _CAT, Qgis.Info)
+            _CAT, Qgis.MessageLevel.Info)
 
         return data == 1    # True where pixel is inside a drawn shape

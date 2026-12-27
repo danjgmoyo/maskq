@@ -43,7 +43,7 @@ PREVIEW_MAX_SIZE = 1024
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (best-effort paths)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', _CAT, Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', _CAT, Qgis.MessageLevel.Warning)
 
 
 def preview_grid(width, height, max_size=PREVIEW_MAX_SIZE):

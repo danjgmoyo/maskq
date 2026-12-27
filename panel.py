@@ -84,7 +84,7 @@ _STYLE = (
 def _swallow(where, exc):
     """Log an error that is deliberately not raised (teardown / cosmetic)."""
     QgsMessageLog.logMessage(
-        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.Warning)
+        f'Suppressed error at {where}: {exc}', 'MaskQ', Qgis.MessageLevel.Warning)
 
 
 def _selected_wkts(vl):
@@ -473,7 +473,7 @@ class MaskQPanel(QDockWidget):
         try:
             self.cmb_layer.setFilters(Qgis.LayerFilter.RasterLayer)
         except AttributeError:
-            self.cmb_layer.setFilters(QgsMapLayerProxyModel.RasterLayer)
+            self.cmb_layer.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
         self.cmb_layer.setToolTip(
             'Local file-based raster only.\n'
             'XYZ/WMS/WCS tile services cannot be processed.')
@@ -775,7 +775,7 @@ class MaskQPanel(QDockWidget):
         try:
             rf = Qgis.LayerFilter.RasterLayer
         except AttributeError:
-            rf = QgsMapLayerProxyModel.RasterLayer
+            rf = QgsMapLayerProxyModel.Filter.RasterLayer
         self.cmb_mask_lyr  = QgsMapLayerComboBox()
         self.cmb_mask_lyr.setFilters(rf)
         self.cmb_mask_band = QgsRasterBandComboBox()
@@ -934,7 +934,7 @@ class MaskQPanel(QDockWidget):
             # rasterisation works on any closed geometry.
             pf = Qgis.LayerFilter.VectorLayer
         except AttributeError:
-            pf = QgsMapLayerProxyModel.VectorLayer
+            pf = QgsMapLayerProxyModel.Filter.VectorLayer
         self.cmb_vec = QgsMapLayerComboBox()
         self.cmb_vec.setFilters(pf)
         self.chk_sel  = QCheckBox('Selected features only')
@@ -1067,8 +1067,8 @@ class MaskQPanel(QDockWidget):
             b.setChecked(i == idx)
             b.blockSignals(False)
         QgsMessageLog.logMessage(
-            f'Canvas Draw tool armed: {key}', 'MaskQ', Qgis.Info)
-        self._bar(hint, Qgis.Info, dur=8)
+            f'Canvas Draw tool armed: {key}', 'MaskQ', Qgis.MessageLevel.Info)
+        self._bar(hint, Qgis.MessageLevel.Info, dur=8)
 
     def _on_use_extent(self):
         """Capture the current map canvas extent as a rectangle shape."""
@@ -1094,7 +1094,7 @@ class MaskQPanel(QDockWidget):
         self._canvas_methods.append(method)
 
         canvas = self.iface.mapCanvas()
-        band = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
+        band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.PolygonGeometry)
         band.setColor(QColor(220, 80, 20, 60))
         band.setStrokeColor(QColor(220, 80, 20))
         band.setWidth(2)
@@ -1151,7 +1151,7 @@ class MaskQPanel(QDockWidget):
     def _on_draw_clear(self):
         self._deactivate_draw_tool()
         for band in self._canvas_bands:
-            band.reset(QgsWkbTypes.PolygonGeometry)
+            band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         self._canvas_bands    = []
         self._canvas_wkts     = []
         self._canvas_crs_wkts = []
@@ -1186,7 +1186,7 @@ class MaskQPanel(QDockWidget):
         if self._canvas_bands:
             try:
                 self._canvas_bands.pop().reset(
-                    QgsWkbTypes.PolygonGeometry)
+                    QgsWkbTypes.GeometryType.PolygonGeometry)
             except RuntimeError:
                 pass
         n = self._refresh_draw_actions()
@@ -1210,7 +1210,7 @@ class MaskQPanel(QDockWidget):
         if not dst_crs_wkt:
             self._bar('The map canvas has no valid CRS.\n'
                       'Set the project CRS before saving canvas shapes.',
-                      Qgis.Critical, dur=10)
+                      Qgis.MessageLevel.Critical, dur=10)
             return
 
         last_dir = QgsSettings().value('MaskQ/last_dir', '')
@@ -1238,10 +1238,10 @@ class MaskQPanel(QDockWidget):
                 path, self._canvas_wkts, self._canvas_crs_wkts,
                 self._canvas_methods, dst_crs_wkt)
         except ValueError as exc:
-            self._bar(f'Could not save shapes:\n{exc}', Qgis.Critical, dur=10)
+            self._bar(f'Could not save shapes:\n{exc}', Qgis.MessageLevel.Critical, dur=10)
             return
         except Exception as exc:
-            self._bar(f'Could not save shapes: {exc}', Qgis.Critical, dur=10)
+            self._bar(f'Could not save shapes: {exc}', Qgis.MessageLevel.Critical, dur=10)
             return
 
         QgsSettings().setValue('MaskQ/last_dir', os.path.dirname(path))
@@ -1250,11 +1250,11 @@ class MaskQPanel(QDockWidget):
         if vl.isValid():
             QgsProject.instance().addMapLayer(vl)
             self._bar(f'Saved {n} shape{"s" if n != 1 else ""} to '
-                      f'{os.path.basename(path)}', Qgis.Info, dur=6)
+                      f'{os.path.basename(path)}', Qgis.MessageLevel.Info, dur=6)
         else:
             self._bar(f'Saved {n} shape(s) to {os.path.basename(path)}, but '
                       'QGIS could not load the new layer.',
-                      Qgis.Warning, dur=8)
+                      Qgis.MessageLevel.Warning, dur=8)
         # The drawn shapes stay in the panel — do not clear them.
 
     # ── options card ──────────────────────────────────────────────────────────
@@ -1883,9 +1883,9 @@ class MaskQPanel(QDockWidget):
                 self._bar(
                     'Input raster has no NoData value set — '
                     'assign one in Layer Properties first.',
-                    Qgis.Warning, dur=6)
+                    Qgis.MessageLevel.Warning, dur=6)
         except Exception as e:
-            self._bar(f'Could not read NoData: {e}', Qgis.Warning, dur=5)
+            self._bar(f'Could not read NoData: {e}', Qgis.MessageLevel.Warning, dur=5)
 
     # ── multi-band condition rules ────────────────────────────────────────────
 
@@ -2718,7 +2718,7 @@ class MaskQPanel(QDockWidget):
 
         # Build colour ramp shader (updated in _update_preview)
         self._prev_fnc = QgsColorRampShader()
-        self._prev_fnc.setColorRampType(QgsColorRampShader.Discrete)
+        self._prev_fnc.setColorRampType(QgsColorRampShader.Type.Discrete)
         shader = QgsRasterShader()
         shader.setRasterShaderFunction(self._prev_fnc)
         band = self._active_band()
@@ -2990,7 +2990,7 @@ class MaskQPanel(QDockWidget):
         if result.get('error'):
             # Keep the last good preview on screen; log the reason.
             QgsMessageLog.logMessage(
-                f'Live preview: {result["error"]}', 'MaskQ', Qgis.Warning)
+                f'Live preview: {result["error"]}', 'MaskQ', Qgis.MessageLevel.Warning)
             return
         path = result.get('path', '')
         if not path or not os.path.exists(path):
@@ -3265,12 +3265,12 @@ class MaskQPanel(QDockWidget):
         # Guard: don't start a new task while one is already running
         if self._task is not None:
             self._bar('Already running — wait for the current task to finish '
-                      'or click Cancel.', Qgis.Warning, dur=4)
+                      'or click Cancel.', Qgis.MessageLevel.Warning, dur=4)
             return
         # 1. Validate input layer
         lyr = self.cmb_layer.currentLayer()
         if lyr is None or not lyr.isValid():
-            self._bar('Select a valid raster layer.', Qgis.Warning)
+            self._bar('Select a valid raster layer.', Qgis.MessageLevel.Warning)
             return
         dp = lyr.dataProvider()
         if dp is None or dp.name() != 'gdal':
@@ -3279,7 +3279,7 @@ class MaskQPanel(QDockWidget):
                 f'"{lyr.name()}" is a {pname} layer — '
                 'only local file-based rasters are supported.\n'
                 'XYZ tiles, WMS, and WCS services cannot be processed.',
-                Qgis.Critical, dur=10)
+                Qgis.MessageLevel.Critical, dur=10)
             return
 
         # 2. Validate output path (unless temp)
@@ -3307,11 +3307,11 @@ class MaskQPanel(QDockWidget):
                 vector_path=(_layer_file_path(vec_lyr)
                              if (vec_lyr is not None and vec_is_file) else ''))
             if conflict:
-                self._bar(conflict, Qgis.Critical, dur=10)
+                self._bar(conflict, Qgis.MessageLevel.Critical, dur=10)
                 return
             ok, err = self._validate_path(path)
             if not ok:
-                self._bar(err, Qgis.Warning, dur=8)
+                self._bar(err, Qgis.MessageLevel.Warning, dur=8)
                 return
             out_path = path
             out_fmt  = output_driver({'output_path': path})
@@ -3325,7 +3325,7 @@ class MaskQPanel(QDockWidget):
         if mode == 1:
             rows = self._rule_rows
             if not rows:
-                self._bar('Add at least one condition rule.', Qgis.Warning)
+                self._bar('Add at least one condition rule.', Qgis.MessageLevel.Warning)
                 return
             equal_warn = False
             for i, rule in enumerate(rows, 1):
@@ -3336,7 +3336,7 @@ class MaskQPanel(QDockWidget):
                 if r_lo > r_hi:
                     self._bar(
                         prefix + 'Min must be ≤ Max — no pixels would be kept.',
-                        Qgis.Warning)
+                        Qgis.MessageLevel.Warning)
                     return
                 if r_lo == r_hi:
                     strict = (rule['cmb_min_op'].currentText() == '>' or
@@ -3345,7 +3345,7 @@ class MaskQPanel(QDockWidget):
                         self._bar(
                             prefix + 'Min equals Max with a strict (>/<) '
                             'operator — no pixels would be kept.',
-                            Qgis.Warning)
+                            Qgis.MessageLevel.Warning)
                         return
                     equal_warn = True
             if equal_warn:
@@ -3353,17 +3353,17 @@ class MaskQPanel(QDockWidget):
                     self._bar(
                         'Min equals Max — only pixels with exactly that value '
                         'would be kept. Is that intentional?',
-                        Qgis.Warning, dur=6)
+                        Qgis.MessageLevel.Warning, dur=6)
                 else:
                     self._bar(
                         'A rule has Min equals Max — only pixels with exactly '
                         'that value would satisfy that rule. Is that '
-                        'intentional?', Qgis.Warning, dur=6)
+                        'intentional?', Qgis.MessageLevel.Warning, dur=6)
                 # Don't block — just warn. User may want exactly one value.
         elif mode == 2:
             ml = mask_lyr
             if ml is None or not ml.isValid():
-                self._bar('Select a valid mask raster.', Qgis.Warning)
+                self._bar('Select a valid mask raster.', Qgis.MessageLevel.Warning)
                 return
             # Validate the selected mask condition before anything is unloaded.
             mcond = self._mask_condition_kind()
@@ -3372,14 +3372,14 @@ class MaskQPanel(QDockWidget):
                     parse_mask_values(self.edt_mask_values.text())
                 except ValueError as exc:
                     self._bar(f'Invalid mask values: {exc}',
-                              Qgis.Warning, dur=8)
+                              Qgis.MessageLevel.Warning, dur=8)
                     return
             elif mcond == 'bits':
                 try:
                     parse_mask_bit_rules(self._bit_rules_string())
                 except ValueError as exc:
                     self._bar(f'Invalid QA bit rules: {exc}',
-                              Qgis.Warning, dur=8)
+                              Qgis.MessageLevel.Warning, dur=8)
                     return
             # The same raster file may be used as both input and mask (e.g.
             # a QA band inside a multi-band stack).  output_conflict() above
@@ -3392,12 +3392,12 @@ class MaskQPanel(QDockWidget):
                     f'input ({lyr.crs().authid()}). '
                     'The mask will be reprojected automatically. '
                     'Check the result if edges look wrong.',
-                    Qgis.Warning, dur=8)
+                    Qgis.MessageLevel.Warning, dur=8)
                 # Don't block — reprojection is handled correctly by the task
         elif mode == 3:
             vl = vec_lyr
             if vl is None or not vl.isValid():
-                self._bar('Select a valid polygon layer.', Qgis.Warning)
+                self._bar('Select a valid polygon layer.', Qgis.MessageLevel.Warning)
                 return
             sel_only = self.chk_sel.isChecked()
             # "Selected features only" with nothing selected must stop here,
@@ -3407,7 +3407,7 @@ class MaskQPanel(QDockWidget):
                     '"Selected features only" is ticked, but no features '
                     'with a valid geometry are selected.\n'
                     'Select at least one feature, or untick "Selected '
-                    'features only".', Qgis.Critical, dur=10)
+                    'features only".', Qgis.MessageLevel.Critical, dur=10)
                 return
             # Non-file layers (scratch/memory, virtual, database providers)
             # cannot be opened by OGR from a path: snapshot their geometries
@@ -3419,19 +3419,19 @@ class MaskQPanel(QDockWidget):
                     self._bar(
                         'The selected vector layer has no features to '
                         'rasterise.\nCheck its definition query or '
-                        'selection.', Qgis.Critical, dur=10)
+                        'selection.', Qgis.MessageLevel.Critical, dur=10)
                     return
                 if not snap_crs:
                     self._bar(
                         'The selected vector layer has no valid CRS.\n'
                         'Assign a CRS in Layer Properties before using '
-                        'vector mask.', Qgis.Critical, dur=10)
+                        'vector mask.', Qgis.MessageLevel.Critical, dur=10)
                     return
                 vec_snapshot = (snap_wkts, snap_crs)
         elif mode == 4:
             if not self._canvas_wkts:
                 self._bar('Draw a shape on the canvas before running.',
-                          Qgis.Warning)
+                          Qgis.MessageLevel.Warning)
                 return
 
         # Warn if NoData value falls inside the data range (real values mode)
@@ -3443,7 +3443,7 @@ class MaskQPanel(QDockWidget):
                     f'({self._data_min:.4g}–{self._data_max:.4g}). '
                     'Masked pixels may be confused with real data. '
                     'Consider using a value outside the data range.',
-                    Qgis.Warning, dur=10)
+                    Qgis.MessageLevel.Warning, dur=10)
                 # Don't block — advanced users may have a reason
 
         # Windows locks open files — unload any QGIS layer using the output
@@ -3585,7 +3585,7 @@ class MaskQPanel(QDockWidget):
         QgsMessageLog.logMessage(
             f'Starting: {os.path.basename(lyr.source())} '
             f'→ {os.path.basename(out_path)}',
-            'MaskQ', Qgis.Info)
+            'MaskQ', Qgis.MessageLevel.Info)
 
         self._set_busy(True)
         QgsApplication.taskManager().addTask(self._task)
@@ -3841,7 +3841,8 @@ class MaskQPanel(QDockWidget):
         # allTasksFinished fires for ALL tasks — only act if OUR task
         # is still pending (signals never fired for some reason).
         # QgsTask status: 3=Complete, 4=Terminated (task finished either way)
-        DONE_STATUSES = (QgsTask.Complete, QgsTask.Terminated)
+        DONE_STATUSES = (QgsTask.TaskStatus.Complete,
+                         QgsTask.TaskStatus.Terminated)
         if self._task is not None and self._task.status() not in DONE_STATUSES:
             self._on_done(self._task, False)
 
@@ -3866,9 +3867,9 @@ class MaskQPanel(QDockWidget):
             # any layers unloaded for the overwrite, and skip error logging.
             if exc is None and (canceled or 'isCanceled=True' in tb):
                 QgsMessageLog.logMessage(
-                    'Task cancelled by user.', 'MaskQ', Qgis.Info)
+                    'Task cancelled by user.', 'MaskQ', Qgis.MessageLevel.Info)
                 self._bar('Task cancelled — no output was written.',
-                          Qgis.Info, dur=6)
+                          Qgis.MessageLevel.Info, dur=6)
                 self._restore_unloaded_layers()
                 return
             if exc is not None:
@@ -3890,13 +3891,13 @@ class MaskQPanel(QDockWidget):
                            'See Log Messages › MaskQ for details.')
             if tb:
                 QgsMessageLog.logMessage(
-                    f'Full traceback:\n{tb}', 'MaskQ', Qgis.Critical)
+                    f'Full traceback:\n{tb}', 'MaskQ', Qgis.MessageLevel.Critical)
                 # Open the Log Messages panel so the user can see the full trace
                 try:
                     self.iface.openMessageLog()
                 except Exception as exc:
                     _swallow("panel.py:1865", exc)
-            self._bar(msg, Qgis.Critical, dur=12)
+            self._bar(msg, Qgis.MessageLevel.Critical, dur=12)
             # Restore layers that were unloaded before task launch (Windows lock)
             self._restore_unloaded_layers()
             return
@@ -3936,11 +3937,11 @@ class MaskQPanel(QDockWidget):
             f"Done in {el:.1f}s  ·  "
             f"{s.get('n_valid', 0):,} px kept ({pct:.1f}%)  ·  "
             f"{s.get('cols_out')}×{s.get('rows_out')} px",
-            Qgis.Success, dur=8)
+            Qgis.MessageLevel.Success, dur=8)
         # Non-fatal warnings from the engine (e.g. input pixels outside the
         # mask raster's coverage that were kept unchanged).
         for warning in getattr(task, 'warnings', []):
-            self._bar(warning, Qgis.Warning, dur=12)
+            self._bar(warning, Qgis.MessageLevel.Warning, dur=12)
         # Layers unloaded for this overwrite are gone for good after success.
         self._unloaded_sources = []
 
@@ -3948,7 +3949,7 @@ class MaskQPanel(QDockWidget):
     # HELPERS
     # =========================================================================
 
-    def _bar(self, text, level=Qgis.Info, dur=5):
+    def _bar(self, text, level=Qgis.MessageLevel.Info, dur=5):
         self.iface.messageBar().pushMessage(
             'MaskQ', text, level=level, duration=dur)
 
@@ -4004,7 +4005,7 @@ class MaskQPanel(QDockWidget):
         self._destroy_preview()
         self._deactivate_draw_tool()
         for band in getattr(self, '_canvas_bands', []):
-            band.reset(QgsWkbTypes.PolygonGeometry)
+            band.reset(QgsWkbTypes.GeometryType.PolygonGeometry)
         self._canvas_bands = []
 
     def changeEvent(self, event):
@@ -4027,6 +4028,6 @@ class MaskQPanel(QDockWidget):
         if self.has_active_task():
             event.ignore()
             self._bar('A task is running — please wait or click Cancel.',
-                      Qgis.Warning, dur=4)
+                      Qgis.MessageLevel.Warning, dur=4)
             return
         super().closeEvent(event)
