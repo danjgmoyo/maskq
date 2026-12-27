@@ -15,6 +15,7 @@ from qgis.PyQt.QtWidgets import QAction
 from qgis.PyQt.QtGui     import QIcon
 from qgis.PyQt.QtCore    import Qt
 from qgis.core           import QgsApplication, QgsMessageLog, Qgis
+from .compat             import sip_is_deleted
 
 
 def _swallow(where, exc):
@@ -60,8 +61,7 @@ class MaskQPlugin:
         # the C++ object before calling Python unload.
         if self._provider is not None:
             try:
-                from PyQt5 import sip
-                if not sip.isdeleted(self._provider):
+                if not sip_is_deleted(self._provider):
                     QgsApplication.processingRegistry().removeProvider(
                         self._provider)
             except Exception as exc:
@@ -120,7 +120,8 @@ class MaskQPlugin:
         """Lazily import and create the panel (keeps startup time fast)."""
         from .panel import MaskQPanel
         self._panel = MaskQPanel(self.iface)
-        self.iface.addDockWidget(Qt.RightDockWidgetArea, self._panel)
+        self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea,
+                                 self._panel)
         # Keep toolbar button state in sync with panel visibility
         self._panel.visibilityChanged.connect(self._action.setChecked)
         self._action.setChecked(True)

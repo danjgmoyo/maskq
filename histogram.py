@@ -23,6 +23,8 @@ from qgis.PyQt.QtGui     import (QPainter, QColor, QPen, QBrush,
 from qgis.PyQt.QtWidgets import (QWidget, QVBoxLayout, QPushButton,
                                   QSizePolicy, QFrame, QLabel)
 
+from .compat import event_xy
+
 # ── colour palette (matches panel.py) ────────────────────────────────────────
 _G = '#589632'   # brand green — used for handle and threshold line colours
 
@@ -72,7 +74,7 @@ class _HistCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(_MIN_H)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
 
         # Histogram data (set via set_data)
@@ -148,7 +150,7 @@ class _HistCanvas(QWidget):
         r    = self._plot_rect()
         span = self._dmax - self._dmin
         if span == 0:
-            return r.left()
+            return r.center().x()
         return r.left() + (val - self._dmin) / span * r.width()
 
     def _x2d(self, px):
@@ -163,6 +165,8 @@ class _HistCanvas(QWidget):
         return self._d2x(self._lo if side == 'lo' else self._hi)
 
     def _hit_side(self, mx):
+        if self._dmax == self._dmin:
+            return None      # constant data: handles cannot move
         lx = self._handle_x('lo')
         hx = self._handle_x('hi')
         dl = abs(mx - lx)
@@ -177,7 +181,7 @@ class _HistCanvas(QWidget):
 
     def paintEvent(self, event):
         p   = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r   = self._plot_rect()
         pw  = int(r.width())
         ph  = int(r.height())
@@ -188,12 +192,13 @@ class _HistCanvas(QWidget):
         # Resolve palette once per paint — adapts to dark/light theme
         pal = self.palette()
         # Backgrounds
-        p.fillRect(self.rect(), pal.color(QPalette.Window))
-        p.fillRect(int(ox), int(oy), pw, ph, pal.color(QPalette.Base))
+        p.fillRect(self.rect(), pal.color(QPalette.ColorRole.Window))
+        p.fillRect(int(ox), int(oy), pw, ph, pal.color(QPalette.ColorRole.Base))
 
-        if len(self._counts) == 0 or self._dmax == self._dmin:
-            p.setPen(pal.color(QPalette.PlaceholderText))
-            p.drawText(self.rect(), Qt.AlignCenter, 'Loading…')
+        constant = (self._dmax == self._dmin)
+        if len(self._counts) == 0:
+            p.setPen(pal.color(QPalette.ColorRole.PlaceholderText))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, 'Loading…')
             p.end()
             return
 
@@ -208,7 +213,7 @@ class _HistCanvas(QWidget):
         # Histogram bars
         nb = len(self._counts)
         bw = pw / nb
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         for i, cnt in enumerate(self._counts):
             bh = (cnt / max_c) * ph
             p.fillRect(QRectF(ox + i * bw, bot - bh, bw + 0.5, bh), _COL_BAR)
@@ -217,7 +222,17 @@ class _HistCanvas(QWidget):
         if self._vis_mode == 'range':
             lx = self._d2x(self._lo)
             hx = self._d2x(self._hi)
-            if hx > lx:
+            if constant:
+                # Every pixel holds the same value; shade the whole plot when
+                # both inclusive boundaries keep it.
+                kept = (self._min_op in ('≥', '>=') and
+                        self._max_op in ('≤', '<='))
+                if kept:
+                    keep_r = QRectF(ox, oy, pw, ph)
+                    p.fillRect(keep_r, _COL_KEEP)
+                    p.setPen(QPen(_COL_KEEP_BDR, 1.2))
+                    p.drawRect(keep_r)
+            elif hx > lx:
                 keep_r = QRectF(lx, oy, hx - lx, ph)
                 p.fillRect(keep_r, _COL_KEEP)
                 p.setPen(QPen(_COL_KEEP_BDR, 1.2))
@@ -227,7 +242,22 @@ class _HistCanvas(QWidget):
             tx  = self._d2x(self._thr_val)
             op  = self._thr_op
             shade = None
-            if op in ('>', '≥'):
+            if constant:
+                v = self._dmin
+                passes = {
+                    '>':  v > self._thr_val,
+                    '≥':  v >= self._thr_val,
+                    '>=': v >= self._thr_val,
+                    '<':  v < self._thr_val,
+                    '≤':  v <= self._thr_val,
+                    '<=': v <= self._thr_val,
+                    '=':  v == self._thr_val,
+                    '≠':  v != self._thr_val,
+                    '!=': v != self._thr_val,
+                }.get(op, False)
+                if passes:
+                    shade = QRectF(ox, oy, pw, ph)
+            elif op in ('>', '≥'):
                 shade = QRectF(tx, oy, ox + pw - tx, ph)
             elif op in ('<', '≤'):
                 shade = QRectF(ox, oy, tx - ox, ph)
@@ -239,7 +269,7 @@ class _HistCanvas(QWidget):
             # Solid line for inclusive operators (≥ ≤ =),
             # dashed for strict (> <), to match mathematical convention.
             inclusive = op in ('≥', '>=', '≤', '<=', '=')
-            line_style = Qt.SolidLine if inclusive else Qt.DashLine
+            line_style = Qt.PenStyle.SolidLine if inclusive else Qt.PenStyle.DashLine
             p.setPen(QPen(_COL_THR, 1.8, line_style))
             p.drawLine(QPointF(tx, oy), QPointF(tx, bot))
             # Value label just above the line
@@ -252,21 +282,30 @@ class _HistCanvas(QWidget):
                                oy + 12), lbl)
 
         # ── axis tick labels ──────────────────────────────────────────────────
-        p.setPen(pal.color(QPalette.Text))
+        p.setPen(pal.color(QPalette.ColorRole.Text))
         font = QFont(); font.setPointSizeF(7.5)
         p.setFont(font)
         span = self._dmax - self._dmin
-        for tick in range(5):
-            frac = tick / 4.0
-            val  = self._dmin + frac * span
-            tx   = ox + frac * pw
-            p.drawLine(QPointF(tx, bot), QPointF(tx, bot + 3))
-            lbl  = _fmt(val)
-            lw   = QFontMetrics(font).horizontalAdvance(lbl)
-            p.drawText(QPointF(max(ox, min(tx - lw / 2, ox + pw - lw)), bot + 13), lbl)
+        if constant:
+            lbl = _fmt(self._dmin)
+            cx  = ox + pw / 2.0
+            lw  = QFontMetrics(font).horizontalAdvance(lbl)
+            p.drawLine(QPointF(cx, bot), QPointF(cx, bot + 3))
+            p.drawText(QPointF(max(ox, min(cx - lw / 2, ox + pw - lw)),
+                               bot + 13), lbl)
+        else:
+            for tick in range(5):
+                frac = tick / 4.0
+                val  = self._dmin + frac * span
+                tx   = ox + frac * pw
+                p.drawLine(QPointF(tx, bot), QPointF(tx, bot + 3))
+                lbl  = _fmt(val)
+                lw   = QFontMetrics(font).horizontalAdvance(lbl)
+                p.drawText(QPointF(max(ox, min(tx - lw / 2, ox + pw - lw)),
+                                   bot + 13), lbl)
 
         # ── drag handles (range mode only) ────────────────────────────────────
-        if self._vis_mode == 'range':
+        if self._vis_mode == 'range' and not constant:
             for side in ('lo', 'hi'):
                 hx2 = self._handle_x(side)
                 col = (_COL_HANDLE_H
@@ -276,7 +315,7 @@ class _HistCanvas(QWidget):
                 # strict (> <) — same convention as threshold mode.
                 op = self._min_op if side == 'lo' else self._max_op
                 inclusive  = op in ('≥', '>=', '≤', '<=')
-                line_style = Qt.SolidLine if inclusive else Qt.DashLine
+                line_style = Qt.PenStyle.SolidLine if inclusive else Qt.PenStyle.DashLine
                 p.setPen(QPen(col, 2.0, line_style))
                 p.drawLine(QPointF(hx2, oy), QPointF(hx2, bot))
                 kw   = 7
@@ -293,36 +332,40 @@ class _HistCanvas(QWidget):
                 p.fillPath(path, QBrush(col))
 
         # ── border ────────────────────────────────────────────────────────────
-        p.setPen(QPen(pal.color(QPalette.Mid), 1))
+        p.setPen(QPen(pal.color(QPalette.ColorRole.Mid), 1))
         p.drawRect(QRectF(ox, oy, pw, ph))
         p.end()
 
     # ── mouse interaction ─────────────────────────────────────────────────────
 
     def mousePressEvent(self, e):
-        if e.button() != Qt.LeftButton:
+        if e.button() != Qt.MouseButton.LeftButton:
             return
+        x, _y = event_xy(e)   # Qt5: x()/y() — Qt6: position()
         if self._vis_mode == 'range':
-            side = self._hit_side(e.x())
-            if side:
+            side = self._hit_side(x)
+            if side and self._dmax != self._dmin:
                 self._dragging = side
-                self.setCursor(QCursor(Qt.SizeHorCursor))
+                self.setCursor(QCursor(Qt.CursorShape.SizeHorCursor))
         elif self._vis_mode == 'threshold':
             # Click anywhere to move the threshold line
             self._dragging = 'thr'
-            self.setCursor(QCursor(Qt.SizeHorCursor))
-            self._thr_val = self._x2d(e.x())
+            self.setCursor(QCursor(Qt.CursorShape.SizeHorCursor))
+            self._thr_val = self._x2d(x)
             self.range_changed.emit(self._thr_val, self._thr_val)
             self.repaint()
 
     def mouseMoveEvent(self, e):
+        x, _y = event_xy(e)
         if self._dragging == 'thr':
             # Threshold drag — move the vertical line
-            self._thr_val = self._x2d(e.x())
+            self._thr_val = self._x2d(x)
             self.range_changed.emit(self._thr_val, self._thr_val)
             self.repaint()
         elif self._dragging in ('lo', 'hi'):
-            val = self._x2d(e.x())
+            if self._dmax == self._dmin:
+                return
+            val = self._x2d(x)
             if self._dragging == 'lo':
                 self._lo = min(val, self._hi - 1e-12)
             else:
@@ -330,22 +373,22 @@ class _HistCanvas(QWidget):
             self.range_changed.emit(self._lo, self._hi)
             self.repaint()
         elif self._vis_mode == 'range':
-            side = self._hit_side(e.x())
+            side = self._hit_side(x)
             if side != self._hover:
                 self._hover = side
                 self.setCursor(QCursor(
-                    Qt.SizeHorCursor if side else Qt.ArrowCursor))
+                    Qt.CursorShape.SizeHorCursor if side else Qt.CursorShape.ArrowCursor))
                 self.repaint()
         elif self._vis_mode == 'threshold':
             # Show resize cursor over the whole canvas in threshold mode
-            self.setCursor(QCursor(Qt.SizeHorCursor))
+            self.setCursor(QCursor(Qt.CursorShape.SizeHorCursor))
 
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self._dragging:
+        if e.button() == Qt.MouseButton.LeftButton and self._dragging:
             self._dragging = None
             self.setCursor(QCursor(
-                Qt.SizeHorCursor if self._vis_mode == 'threshold'
-                else Qt.ArrowCursor))
+                Qt.CursorShape.SizeHorCursor if self._vis_mode == 'threshold'
+                else Qt.CursorShape.ArrowCursor))
 
 
 # ── collapsible section ───────────────────────────────────────────────────────
@@ -374,8 +417,8 @@ class HistogramSection(QWidget):
         self._btn.setCheckable(True)
         self._btn.setChecked(True)   # checked = expanded
         self._btn.setFlat(True)
-        self._btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self._btn.setCursor(Qt.PointingHandCursor)
+        self._btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn.setStyleSheet(
             'QPushButton{border:none;background:transparent;'
             'font-size:8.5pt;color:palette(shadow);padding:2px 0;text-align:left;}'
@@ -386,7 +429,7 @@ class HistogramSection(QWidget):
 
         # Collapsible body — visible by default
         self._body = QFrame()
-        self._body.setFrameShape(QFrame.NoFrame)
+        self._body.setFrameShape(QFrame.Shape.NoFrame)
         # body starts visible (histogram auto-expands)
         body_l = QVBoxLayout(self._body)
         body_l.setContentsMargins(0, 4, 0, 4)
@@ -399,7 +442,7 @@ class HistogramSection(QWidget):
         self._lbl = QLabel('')
         self._lbl.setStyleSheet(
             'font-size:8pt;color:palette(shadow);background:transparent;')
-        self._lbl.setAlignment(Qt.AlignCenter)
+        self._lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         body_l.addWidget(self._lbl)
 
         vl.addWidget(self._body)
@@ -420,8 +463,18 @@ class HistogramSection(QWidget):
 
     def set_data(self, counts, dmin, dmax, n_samples):
         self._canvas.set_data(counts, dmin, dmax)
-        self._lbl.setText(
-            f'{n_samples:,} pixels sampled  ·  {len(counts)} bins')
+        if float(dmin) == float(dmax):
+            v = _fmt(float(dmin))
+            if n_samples:
+                self._lbl.setText(
+                    f'{n_samples:,} pixels  ·  constant value {v}')
+            else:
+                self._lbl.setText(f'constant value {v}')
+        else:
+            nb = len(counts)
+            self._lbl.setText(
+                f'{n_samples:,} pixels sampled  ·  {nb} bin'
+                f'{"s" if nb != 1 else ""}')
 
     def set_range(self, lo, hi):
         """Sync handles from spinboxes — does NOT emit range_changed."""

@@ -34,11 +34,16 @@ Three output operations (Clip and Crop are available for Vector Mask and Canvas 
 ## Features
 
 - **Interactive histogram** with draggable handles — set your range visually
-- **Live canvas preview** — highlights kept pixels on the map as you adjust the range
+- **Live canvas preview in every mode** — highlights kept pixels on the map as you adjust conditions (instant for single-rule Value Range; a decimated background-computed overlay for the other modes)
+- **Multi-band condition rules** — combine several Range/Threshold rules across bands with AND/OR
+- **QA bit-flag masks** — remove pixels by comparison, value/range lists, or bit rules (`0-1 = 2; 5 set`)
 - **All bands preserved** — condition evaluated on one band, output contains every band
 - **Smart output naming** — embeds condition values in the filename (`NDVI_masked_range_0p3to0p8.tif`)
+- **Batch folder processing** — run the current settings over a whole folder: recursive scan with include/exclude globs, mirrored subfolders, skip-existing resume, worker pool with RAM budget, failure isolation, cancel
+- **Canvas Draw undo & save** — remove the last shape, or save all shapes to GeoPackage / Shapefile / GeoJSON with `id` and `method` attributes
 - **QGIS Processing Toolbox** integration — use from the Toolbox, Model Builder, or Python console
-- **Respects layer filters** — honours QGIS definition queries on vector layers
+- **Respects layer filters** — honours QGIS definition queries on vector layers; scratch/memory and database layers work as masks too
+- **QGIS 3.16 – QGIS 4** (Qt 5 and Qt 6)
 - Saves next to the input raster by default, or to any path you choose
 
 ---
@@ -65,11 +70,34 @@ Three output operations (Clip and Crop are available for Vector Mask and Canvas 
 1. Open the panel from **Raster → MaskQ** or the toolbar icon
 2. Select your input raster
 3. Choose a mask method (Value Range / Raster Mask / Vector Mask / Canvas Draw)
-4. Set the condition — or, for Canvas Draw, click Freehand, Polygon or Rectangle and draw on the map (Esc or right-click cancels; Polygon closes on double-click, Enter or right-click, Backspace removes the last vertex), or press Use Current Extent
+4. Set the condition — or, for Canvas Draw, click Freehand, Polygon or Rectangle and draw on the map (Esc or right-click cancels; Polygon closes on double-click, Enter or right-click, Backspace removes the last vertex), or press Use Current Extent. **Undo** removes the last shape; **Save shapes as layer…** exports them to a vector file
 5. Choose an operation (Mask / Clip / Crop)
-6. Click **Run**
+6. Click **Run** — or **Batch…** to process a whole folder
 
 The output is saved next to the input raster with a descriptive name, or to the path you specify.
+
+---
+
+## Batch folder processing
+
+The **Batch…** button (Run row) opens a dialog that applies the panel's
+current settings — frozen at Run time — to every matching raster in a
+folder:
+
+- **Input**: folder, recursive scan, include/exclude glob patterns
+  (default include `*.tif *.tiff`)
+- **Output**: folder with mirrored subfolders (or flattened), results
+  written as `<input stem>.tif`; **Skip existing outputs** makes re-runs
+  resume-friendly; results are **not** loaded into the project unless you
+  tick the box
+- **Run**: 1–16 workers (default `min(4, cores)`), a soft RAM estimate
+  with a suggested worker count, per-file failure isolation with a details
+  list, and cancel that removes partial outputs
+- **Raster Mask mode only**: optionally use *each input as its own mask*
+  (same-stack QA) instead of a fixed mask raster
+
+The dialog never edits your conditions — adjust them in the panel, then
+Run again.
 
 ---
 
@@ -99,11 +127,17 @@ processing.run("maskq:maskbycanvasdraw", {
 })
 ```
 
+Since 0.2.0 the value-range algorithm also accepts a `CONDITIONS` JSON
+list of multi-band rules, and the raster-mask algorithm accepts
+`MASK_CONDITION` (comparison / values / bits), `MASK_VALUES`
+(`1, 3..7`), `MASK_BIT_RULES` (`0-1 = 2; 5 set`) and `MASK_BIT_LOGIC`
+(`all` / `any`).
+
 ---
 
 ## Requirements
 
-- QGIS 3.16 or later
+- QGIS 3.16 or later (QGIS 4 / Qt 6 supported)
 - GDAL (bundled with QGIS)
 
 ---
@@ -111,8 +145,8 @@ processing.run("maskq:maskbycanvasdraw", {
 ## Known limitations
 
 - Local file-based rasters only — XYZ tiles, WMS, and WCS layers are not supported
-- Live preview available for Value Range mode only
-- Canvas Draw shapes are not saved between QGIS sessions
+- Batch runs use the panel settings frozen at Run time — conditions cannot be edited per file or folder
+- Canvas Draw shapes are not saved between QGIS sessions (use *Save shapes as layer…* to keep them)
 - Raster mask must use a single band as the flag layer
 
 ---

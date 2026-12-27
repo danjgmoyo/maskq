@@ -19,6 +19,7 @@ HOW TO ADD A NEW ALGORITHM (mirrors adding a new mask mode in task.py)
 from qgis.core import (
     QgsProcessingProvider,
     QgsProcessingAlgorithm,
+    QgsProcessingException,
     QgsProcessingParameterRasterLayer,
     QgsProcessingParameterBand,
     QgsProcessingParameterNumber,
@@ -31,7 +32,10 @@ from qgis.core import (
     QgsProcessing,
     QgsApplication,
 )
-from .task import MaskQTask, EXT_DRIVER
+from .task import (MaskQTask, _vector_source_parts,
+                   default_nodata, output_driver, vector_source_is_file,
+                   parse_mask_values, parse_mask_bit_rules,
+                   parse_conditions_json, normalize_conditions)
 
 
 # ── Provider ──────────────────────────────────────────────────────────────────
@@ -88,8 +92,9 @@ class _MQAlgoBase(QgsProcessingAlgorithm):
             'OUTPUT_TYPE', 'Output type',
             options=self.OUT_LABELS, defaultValue=0))
         config.addParameter(QgsProcessingParameterNumber(
-            'NODATA_OUT', 'NoData output value',
-            type=QgsProcessingParameterNumber.Double, defaultValue=-9999.0))
+            'NODATA_OUT', 'NoData output value (blank = automatic)',
+            type=QgsProcessingParameterNumber.Double,
+            defaultValue=None, optional=True))
         config.addParameter(QgsProcessingParameterBoolean(
             'INVERT', 'Invert (swap kept ↔ removed)', defaultValue=False))
         config.addParameter(QgsProcessingParameterBoolean(
@@ -101,13 +106,24 @@ class _MQAlgoBase(QgsProcessingAlgorithm):
 
     def _read_common_params(self, parameters, context):
         """Read the shared output parameters into a dict for the task."""
+        # NODATA_OUT is optional: left blank it means "automatic", i.e. pick
+        # a default that fits the input data type so "preserve dtype" is not
+        # defeated by the float -9999 fallback.
+        raw_nd = parameters.get('NODATA_OUT', None)
+        if raw_nd is None or (isinstance(raw_nd, str) and not raw_nd.strip()):
+            nodata_auto = True
+            nodata_out = float(default_nodata(None))
+        else:
+            nodata_auto = False
+            nodata_out = self.parameterAsDouble(
+                parameters, 'NODATA_OUT', context)
         return {
             'operation'     : self.OP_OPTS[
                 self.parameterAsInt(parameters, 'OPERATION', context)],
             'output_type'   : self.parameterAsInt(
                 parameters, 'OUTPUT_TYPE', context),
-            'nodata_out'    : self.parameterAsDouble(
-                parameters, 'NODATA_OUT', context),
+            'nodata_out'    : nodata_out,
+            'nodata_auto'   : nodata_auto,
             'invert'        : self.parameterAsBool(
                 parameters, 'INVERT', context),
             'preserve_dtype': self.parameterAsBool(
@@ -119,17 +135,31 @@ class _MQAlgoBase(QgsProcessingAlgorithm):
     def _run_task(self, params, parameters, context, feedback):
         """Build and run the task synchronously, return the output path."""
         out_path = self.parameterAsOutputLayer(parameters, 'OUTPUT', context)
-        ext      = os.path.splitext(out_path)[1].lower()
         params['output_path']   = out_path
-        params['output_format'] = EXT_DRIVER.get(ext, 'GTiff')
+        params['output_format'] = output_driver({'output_path': out_path})
         params['load_output']   = False   # Processing handles loading
 
         task = MaskQTask(self.displayName(), params)
+        # Forward progress and cancellation to/from the Processing feedback.
+        if feedback is not None:
+            task.progress_callback = getattr(feedback, 'setProgress', None)
+            task.cancel_callback   = getattr(feedback, 'isCanceled', None)
         ok   = task.run()
+        # Surface non-fatal engine warnings (e.g. input pixels outside the
+        # mask raster's coverage that were kept unchanged) in the log.
+        for warning in getattr(task, 'warnings', []):
+            try:
+                feedback.pushWarning(warning)
+            except AttributeError:
+                feedback.reportError(warning, False)
         if not ok or task.result_path is None:
-            msg = str(task.exception) if task.exception else 'Task failed.'
-            feedback.reportError(msg, fatalError=True)
-            return {}
+            if task.exception is not None:
+                msg = str(task.exception)
+            elif task.isCanceled():
+                msg = 'Task was cancelled.'
+            else:
+                msg = 'Task failed.'
+            raise QgsProcessingException(msg)
         return {'OUTPUT': task.result_path}
 
     def createInstance(self):
@@ -148,7 +178,14 @@ class AlgoValueRange(_MQAlgoBase):
             'Keep pixels whose value satisfies the Min/Max boundary '
             'comparisons (Range mode — boundaries can each be ≥/> or '
             '≤/<) or a threshold comparison (Threshold mode). '
-            'All other pixels become NoData or are cropped away.')
+            'All other pixels become NoData or are cropped away. '
+            'CONDITIONS optionally supplies a JSON list of rule objects '
+            '({"band": 1, "type": "range", "min_op": "≥", "v_min": 0, '
+            '"max_op": "≤", "v_max": 1} or {"band": 2, "type": '
+            '"threshold", "operator": ">", "threshold": 0.5}) evaluated '
+            'on multiple bands and combined with ALL (AND, default) or '
+            'ANY (OR) per CONDITION_LOGIC. Leave blank to use the '
+            'single-condition parameters above.')
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterRasterLayer(
@@ -180,11 +217,31 @@ class AlgoValueRange(_MQAlgoBase):
             'THRESHOLD', 'Threshold value',
             type=QgsProcessingParameterNumber.Double,
             defaultValue=0.0, optional=True))
+        self.addParameter(QgsProcessingParameterEnum(
+            'CONDITION_LOGIC', 'Multi-rule condition logic',
+            options=['All (AND)', 'Any (OR)'], defaultValue=0))
+        self.addParameter(QgsProcessingParameterString(
+            'CONDITIONS', 'Multi-band conditions (JSON list of rules)',
+            defaultValue='', multiLine=True, optional=True))
         self._add_common_params(self)
 
     def processAlgorithm(self, parameters, context, feedback):
         lyr    = self.parameterAsRasterLayer(parameters, 'INPUT', context)
         params = self._read_common_params(parameters, context)
+        cond_logic = ('any' if self.parameterAsInt(
+            parameters, 'CONDITION_LOGIC', context) == 1 else 'all')
+        raw_conditions = self.parameterAsString(parameters, 'CONDITIONS', context)
+        conditions = None
+        if raw_conditions and raw_conditions.strip():
+            nb = lyr.bandCount() if lyr is not None else None
+            try:
+                parsed = parse_conditions_json(raw_conditions)
+                conditions, cond_logic = normalize_conditions(
+                    {'conditions': parsed, 'condition_logic': cond_logic},
+                    nb=nb if nb and nb > 0 else None)
+            except ValueError as exc:
+                raise QgsProcessingException(
+                    f'Invalid CONDITIONS: {exc}')
         params.update({
             'input_path'    : lyr.source(),
             'input_crs_wkt' : lyr.crs().toWkt() if lyr.crs().isValid() else '',
@@ -202,7 +259,10 @@ class AlgoValueRange(_MQAlgoBase):
                 self.parameterAsInt(parameters, 'OPERATOR', context)],
             'threshold'     : self.parameterAsDouble(
                 parameters, 'THRESHOLD', context),
+            'condition_logic': cond_logic,
         })
+        if conditions is not None:
+            params['conditions'] = conditions
         return self._run_task(params, parameters, context, feedback)
 
 
@@ -218,7 +278,13 @@ class AlgoRasterMask(_MQAlgoBase):
             'Use a second raster (e.g. a QA band or cloud mask) to decide which '
             'pixels to keep. Pixels where the mask satisfies the condition are '
             'removed (set to NoData). The mask is warped to match the input grid '
-            'if their extents or CRS differ.')
+            'if its grid or CRS differ. Input pixels outside the mask raster\'s '
+            'coverage are kept unchanged by default and reported as a warning. '
+            'MASK_CONDITION selects the remove criterion: a single comparison '
+            '(MASK_OP/MASK_VALUE), a list of values and inclusive ranges '
+            '(MASK_VALUES, e.g. "1, 3..7"), or QA bit-flag rules '
+            '(MASK_BIT_RULES, e.g. "0-1 = 2; 5 set") combined with AND/OR. '
+            'QA bit rules always use nearest-neighbour resampling.')
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterRasterLayer(
@@ -234,8 +300,25 @@ class AlgoRasterMask(_MQAlgoBase):
         self.addParameter(QgsProcessingParameterNumber(
             'MASK_VALUE', 'Comparison value',
             type=QgsProcessingParameterNumber.Double, defaultValue=1.0))
+        self.addParameter(QgsProcessingParameterEnum(
+            'MASK_CONDITION', 'Mask condition type',
+            options=['Comparison', 'Values & ranges', 'QA bit flags'],
+            defaultValue=0))
+        self.addParameter(QgsProcessingParameterString(
+            'MASK_VALUES', 'Values / ranges to match (e.g. 1, 3..7; 10)',
+            defaultValue='', optional=True))
+        self.addParameter(QgsProcessingParameterString(
+            'MASK_BIT_RULES', 'QA bit rules (e.g. 0-1 = 2; 5 set)',
+            defaultValue='', multiLine=True, optional=True))
+        self.addParameter(QgsProcessingParameterEnum(
+            'MASK_BIT_LOGIC', 'QA bit rule logic',
+            options=['All (AND)', 'Any (OR)'], defaultValue=0))
         self.addParameter(QgsProcessingParameterBoolean(
             'MASK_NODATA', 'Also remove mask NoData pixels', defaultValue=False))
+        self.addParameter(QgsProcessingParameterEnum(
+            'MASK_OUTSIDE', 'Pixels outside mask raster coverage',
+            options=['Keep unchanged (warn)', 'Remove (set to NoData)'],
+            defaultValue=0))
         self.addParameter(QgsProcessingParameterEnum(
             'RESAMPLE', 'Resample method (for grid alignment)',
             options=['Nearest neighbour', 'Bilinear'], defaultValue=0))
@@ -245,6 +328,28 @@ class AlgoRasterMask(_MQAlgoBase):
         lyr  = self.parameterAsRasterLayer(parameters, 'INPUT', context)
         mlyr = self.parameterAsRasterLayer(parameters, 'MASK',  context)
         params = self._read_common_params(parameters, context)
+        cond_idx = self.parameterAsInt(parameters, 'MASK_CONDITION', context)
+        mask_cond = (['compare', 'values', 'bits'][cond_idx]
+                     if 0 <= cond_idx < 3 else 'compare')
+        mask_values = self.parameterAsString(parameters, 'MASK_VALUES', context)
+        bit_rules = self.parameterAsString(parameters, 'MASK_BIT_RULES', context)
+        bit_logic = ('any' if self.parameterAsInt(
+            parameters, 'MASK_BIT_LOGIC', context) == 1 else 'all')
+        # Validate via the shared parsers so Processing reports clear errors.
+        if mask_cond == 'values':
+            try:
+                parse_mask_values(mask_values)
+            except ValueError as exc:
+                raise QgsProcessingException(f'Invalid mask values: {exc}')
+        elif mask_cond == 'bits':
+            try:
+                parse_mask_bit_rules(bit_rules)
+            except ValueError as exc:
+                raise QgsProcessingException(f'Invalid QA bit rules: {exc}')
+        resample = ['near', 'bilinear'][
+            self.parameterAsInt(parameters, 'RESAMPLE', context)]
+        if mask_cond == 'bits':
+            resample = 'near'     # interpolating flags is never valid
         params.update({
             'input_path'    : lyr.source(),
             'input_crs_wkt' : lyr.crs().toWkt() if lyr.crs().isValid() else '',
@@ -255,10 +360,15 @@ class AlgoRasterMask(_MQAlgoBase):
                 self.parameterAsInt(parameters, 'MASK_OP', context)],
             'mask_value'    : self.parameterAsDouble(
                 parameters, 'MASK_VALUE', context),
+            'mask_condition': mask_cond,
+            'mask_values'   : mask_values,
+            'mask_bit_rules': bit_rules,
+            'mask_bit_logic': bit_logic,
             'mask_nodata'   : self.parameterAsBool(
                 parameters, 'MASK_NODATA', context),
-            'mask_resample' : ['near', 'bilinear'][
-                self.parameterAsInt(parameters, 'RESAMPLE', context)],
+            'mask_outside'  : ['keep', 'remove'][
+                self.parameterAsInt(parameters, 'MASK_OUTSIDE', context)],
+            'mask_resample' : resample,
         })
         return self._run_task(params, parameters, context, feedback)
 
@@ -294,20 +404,57 @@ class AlgoVectorMask(_MQAlgoBase):
     def processAlgorithm(self, parameters, context, feedback):
         lyr  = self.parameterAsRasterLayer(parameters, 'INPUT', context)
         vlyr = self.parameterAsVectorLayer(parameters, 'VECTOR', context)
+        vsource = vlyr.source() if vlyr else ''
+        _vpath, uri_lname, uri_subset = _vector_source_parts(vsource)
         params = self._read_common_params(parameters, context)
+        vec_params = {
+            'vector_path'       : vsource,
+            # Use the OGR layer name from the source URI, not the QGIS display
+            # name (which may have been renamed by the user).
+            'vector_layer_name' : uri_lname or (vlyr.name() if vlyr else ''),
+            'vector_subset'     : ((vlyr.subsetString() if vlyr else '')
+                                   or uri_subset),
+            'vector_sel_wkts'   : None,   # no selection support from Processing
+        }
+        if vlyr is not None and not vector_source_is_file(vsource):
+            # Non-file providers (scratch/memory, virtual, database/service
+            # layers) cannot be opened by OGR from a path.  Snapshot their
+            # geometries on the UI thread and hand WKT + CRS to the task.
+            wkts = []
+            try:
+                for feat in vlyr.getFeatures():
+                    g = feat.geometry()
+                    if g and not g.isNull() and not g.isEmpty():
+                        wkts.append(g.asWkt())
+            except Exception as exc:
+                raise QgsProcessingException(
+                    f'Could not read features from the vector layer: {exc}')
+            if not wkts:
+                raise QgsProcessingException(
+                    'Vector layer has no features to rasterise. '
+                    'Check its definition query.')
+            crs = vlyr.crs()
+            if not crs.isValid() or not crs.toWkt():
+                raise QgsProcessingException(
+                    'Vector layer has no valid CRS. Assign a CRS to it '
+                    'before using it as a vector mask.')
+            vec_params.update({
+                'vector_path'       : '',
+                'vector_layer_name' : '',
+                'vector_subset'     : '',
+                'vector_wkts'       : wkts,
+                'vector_crs_wkt'    : crs.toWkt(),
+            })
         params.update({
             'input_path'        : lyr.source(),
             'input_crs_wkt'     : lyr.crs().toWkt() if lyr.crs().isValid() else '',
             'mode'              : 3,
-            'vector_path'       : vlyr.source() if vlyr else '',
-            'vector_layer_name' : vlyr.name()   if vlyr else '',
-            'vector_subset'     : vlyr.subsetString() if vlyr else '',
-            'vector_sel_wkts'   : None,   # no selection support from Processing
             'all_touched'       : self.parameterAsBool(
                 parameters, 'ALL_TOUCHED', context),
             'buffer_dist'       : self.parameterAsDouble(
                 parameters, 'BUFFER', context),
         })
+        params.update(vec_params)
         return self._run_task(params, parameters, context, feedback)
 
 
@@ -352,10 +499,8 @@ class AlgoCanvasDraw(_MQAlgoBase):
         wkts = [w.strip() for w in wkt_text.replace('\n', ';').split(';')
                 if w.strip()]
         if not wkts:
-            feedback.reportError(
-                'GEOMETRY must contain at least one polygon WKT.',
-                fatalError=True)
-            return {}
+            raise QgsProcessingException(
+                'GEOMETRY must contain at least one polygon WKT.')
 
         crs = self.parameterAsCrs(parameters, 'GEOMETRY_CRS', context)
         crs_wkt = crs.toWkt() if (crs and crs.isValid()) else ''
